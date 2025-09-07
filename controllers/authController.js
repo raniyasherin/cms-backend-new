@@ -135,24 +135,34 @@ const login = async (req, res) => {
 
 // DELETE USER
 const deleteUser = async (req, res) => {
+  try {
+    const token = req.headers['authorization']?.split(' ')[1];
+    if (!token) return res.status(401).json({ message: "No token provided" });
+
+    let decoded;
     try {
-        const token = req.headers['authorization']?.split(' ')[1];
-        if (!token) return res.status(401).json({ message: "No token provided" });
-
-        const decoded = jwt.verify(token, process.env.JWT_SECRET);
-        const userId = decoded.id;
-
-        const user = await pool.query('SELECT * FROM users WHERE id = $1', [userId]);
-        if (user.rows.length === 0) {
-            return res.status(404).json({ message: "User info missing" });
-        }
-
-        await pool.query('DELETE FROM users WHERE id = $1', [userId]);
-        res.json({ message: "User deleted successfully" });
+      decoded = jwt.verify(token, process.env.JWT_SECRET);
     } catch (err) {
-        console.error(err.message);
-        res.status(500).json({ message: "Server error" });
+      if (err.name === "TokenExpiredError") {
+        return res.status(401).json({ message: "Token expired, please log in again" });
+      }
+      return res.status(401).json({ message: "Invalid token" });
     }
+
+    const userId = decoded.id;
+    const user = await pool.query('SELECT * FROM users WHERE id = $1', [userId]);
+
+    if (user.rows.length === 0) {
+      return res.status(404).json({ message: "User not found" });
+    }
+
+    await pool.query('DELETE FROM users WHERE id = $1', [userId]);
+    res.json({ message: "User deleted successfully" });
+  } catch (err) {
+    console.error("Delete user error:", err);
+    res.status(500).json({ message: "Server error", error: err.message });
+  }
 };
+
 
 module.exports = { register, login, deleteUser };
